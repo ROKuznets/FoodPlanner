@@ -198,15 +198,20 @@
   .shop-day-chip.active{background:var(--gold); color:var(--ink); border-color:var(--gold); font-weight:600;}
   .shop-cat-label{font-size:11px; color:var(--gold); text-transform:uppercase; letter-spacing:0.06em; margin:16px 0 6px; font-family: system-ui, sans-serif;}
   .shop-item{
-    display:flex; align-items:center; gap:10px; padding:7px 10px; border-bottom:1px solid rgba(255,255,255,0.05);
+    display:flex; align-items:flex-start; gap:10px; padding:8px 10px; border-bottom:1px solid rgba(255,255,255,0.05);
     font-family: system-ui, sans-serif; font-size:13px;
   }
+  .shop-item input[type=checkbox]{margin-top:2px;}
+  .shop-item-text{flex:1; min-width:0;}
   .shop-item.checked .shop-item-name{text-decoration:line-through; opacity:0.45;}
-  .shop-item input[type=checkbox]{width:16px; height:16px; accent-color:var(--gold);}
-  .shop-item-name{flex:1;}
-  .shop-item-qty{font-family: ui-monospace, monospace; color:var(--gold); font-size:12.5px; white-space:nowrap;}
+  .shop-item input[type=checkbox]{width:16px; height:16px; accent-color:var(--gold); flex-shrink:0;}
+  .shop-item-name{line-height:1.3;}
+  .shop-item-sources{font-size:11px; color:var(--paper-dim); margin-top:2px; line-height:1.3;}
+  .shop-multi-tag{display:inline-block; margin-left:7px; font-size:10px; color:var(--ink); background:var(--gold); padding:1px 6px; border-radius:8px; font-weight:600; vertical-align:middle;}
+  .shop-item-qty{font-family: ui-monospace, monospace; color:var(--gold); font-size:12.5px; white-space:nowrap; flex-shrink:0; padding-top:1px;}
   .shop-empty{color:var(--paper-dim); font-family: system-ui, sans-serif; font-size:13px; padding:20px 0; text-align:center;}
-  .shop-reset{margin-top:16px;}
+  .shop-actions{display:flex; gap:8px; margin-top:16px; flex-wrap:wrap;}
+  .shop-reset{margin-left:auto;}
 
   .deploy-note{margin-top:30px; padding:14px 16px; background:var(--surface); border:1px dashed var(--line); border-radius:6px; font-family: system-ui, sans-serif; font-size:12px; color:var(--paper-dim); line-height:1.6;}
   .deploy-note code{background:var(--ink); padding:1px 5px; border-radius:3px; color:var(--gold); font-family: ui-monospace, monospace;}
@@ -336,7 +341,11 @@
     <div class="panel" style="margin-top:16px;">
       <h2>Список продуктов</h2>
       <div id="shopList"></div>
-      <button class="btn btn-ghost shop-reset" id="shopResetBtn">Сбросить отметки</button>
+      <div class="shop-actions">
+        <button class="btn btn-ghost btn-small" id="shopCopyBtn">📋 Скопировать список</button>
+        <button class="btn btn-ghost btn-small" id="shopDownloadBtn">⬇ Скачать .txt</button>
+        <button class="btn btn-ghost btn-small shop-reset" id="shopResetBtn">Сбросить отметки</button>
+      </div>
     </div>
   </div>
 </div>
@@ -980,7 +989,8 @@ function aggregateShoppingList(){
       (rec.ingredients||[]).forEach(ing=>{
         if(ing.amount === null || ing.amount === undefined){
           const key = ing.name.toLowerCase();
-          freeform[key] = {name: ing.name, optional: ing.optional};
+          if(!freeform[key]) freeform[key] = {name: ing.name, optional: ing.optional, sources: new Set()};
+          freeform[key].sources.add(rec.name);
           return;
         }
         let amount = ing.amount, unit = ing.unit;
@@ -989,8 +999,9 @@ function aggregateShoppingList(){
         }
         amount = amount * mult;
         const key = ing.name.toLowerCase() + '|' + (unit||'count');
-        if(!grouped[key]) grouped[key] = {name: ing.name, unit: unit||'', amount: 0, optional: ing.optional};
+        if(!grouped[key]) grouped[key] = {name: ing.name, unit: unit||'', amount: 0, optional: ing.optional, sources: new Set()};
         grouped[key].amount += amount;
+        grouped[key].sources.add(rec.name);
         if(!ing.optional) grouped[key].optional = false;
       });
     });
@@ -999,6 +1010,11 @@ function aggregateShoppingList(){
 }
 
 function shopKey(item){ return (item.name+'|'+(item.unit||'')).toLowerCase(); }
+
+function sourcesLabel(sources){
+  const list = Array.from(sources);
+  return `для: ${list.join(', ')}`;
+}
 
 function renderShoppingTab(){
   renderShopDayPicker();
@@ -1023,9 +1039,13 @@ function renderShoppingTab(){
     const row = document.createElement('div');
     row.className = 'shop-item' + (checked?' checked':'');
     const amt = (item.amount % 1 < 0.05 || item.amount % 1 > 0.95) ? Math.round(item.amount) : item.amount.toFixed(1);
+    const multiTag = item.sources.size > 1 ? `<span class="shop-multi-tag">×${item.sources.size} блюда</span>` : '';
     row.innerHTML = `
       <input type="checkbox" ${checked?'checked':''}>
-      <div class="shop-item-name">${item.name}${item.optional?' <span style="opacity:0.55;font-style:italic;">(опц.)</span>':''}</div>
+      <div class="shop-item-text">
+        <div class="shop-item-name">${item.name}${item.optional?' <span style="opacity:0.55;font-style:italic;">(опц.)</span>':''}${multiTag}</div>
+        <div class="shop-item-sources">${sourcesLabel(item.sources)}</div>
+      </div>
       <div class="shop-item-qty">${amt}${item.unit ? ' '+item.unit : ' шт'}</div>
     `;
     row.querySelector('input').onchange = async (e)=>{
@@ -1046,9 +1066,13 @@ function renderShoppingTab(){
       const checked = !!shopChecked[key];
       const row = document.createElement('div');
       row.className = 'shop-item' + (checked?' checked':'');
+      const multiTag = item.sources.size > 1 ? `<span class="shop-multi-tag">×${item.sources.size} блюда</span>` : '';
       row.innerHTML = `
         <input type="checkbox" ${checked?'checked':''}>
-        <div class="shop-item-name">${item.name}</div>
+        <div class="shop-item-text">
+          <div class="shop-item-name">${item.name}${multiTag}</div>
+          <div class="shop-item-sources">${sourcesLabel(item.sources)}</div>
+        </div>
         <div class="shop-item-qty">—</div>
       `;
       row.querySelector('input').onchange = async (e)=>{
@@ -1059,7 +1083,54 @@ function renderShoppingTab(){
       el.appendChild(row);
     });
   }
+
+  window._lastShopAgg = {grouped, freeform};
 }
+
+function buildShoppingText(){
+  const {grouped, freeform} = window._lastShopAgg || aggregateShoppingList();
+  const dayNames = Array.from(shopSelectedDays).sort().map(i=>DAYS[i]).join(', ');
+  let lines = [`Список покупок — CaloriesPlanner (${dayNames})`, ''];
+  grouped.slice().sort((a,b)=>a.name.localeCompare(b.name)).forEach(item=>{
+    const amt = (item.amount % 1 < 0.05 || item.amount % 1 > 0.95) ? Math.round(item.amount) : item.amount.toFixed(1);
+    const unitLabel = item.unit ? item.unit : 'шт';
+    lines.push(`☐ ${item.name} — ${amt} ${unitLabel} (для: ${Array.from(item.sources).join(', ')})`);
+  });
+  if(freeform.length){
+    lines.push('', 'По вкусу / без точного количества:');
+    freeform.slice().sort((a,b)=>a.name.localeCompare(b.name)).forEach(item=>{
+      lines.push(`☐ ${item.name} (для: ${Array.from(item.sources).join(', ')})`);
+    });
+  }
+  return lines.join('\n');
+}
+
+document.getElementById('shopCopyBtn').onclick = async ()=>{
+  const text = buildShoppingText();
+  try{
+    await navigator.clipboard.writeText(text);
+    const btn = document.getElementById('shopCopyBtn');
+    const old = btn.textContent;
+    btn.textContent = 'Скопировано ✓';
+    setTimeout(()=>{ btn.textContent = old; }, 1500);
+  }catch(e){
+    alert('Не удалось скопировать автоматически. Текст списка:\n\n' + text);
+  }
+};
+
+document.getElementById('shopDownloadBtn').onclick = ()=>{
+  const text = buildShoppingText();
+  const blob = new Blob([text], {type:'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const dayTag = Array.from(shopSelectedDays).sort().map(i=>DAYS[i]).join('-');
+  a.href = url;
+  a.download = `shopping-list-${dayTag || 'list'}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};
 
 document.getElementById('shopResetBtn').onclick = async ()=>{
   shopChecked = {};
