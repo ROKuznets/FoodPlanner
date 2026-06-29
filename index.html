@@ -97,19 +97,22 @@
   }
   .combo-suggest.open{display:block;}
   .combo-filter{
-    display:flex; gap:6px; padding:8px; border-bottom:1px solid var(--line); position:sticky; top:0;
+    padding:8px; border-bottom:1px solid var(--line); position:sticky; top:0;
     background:var(--surface-2); z-index:1;
   }
-  .combo-filter select{
+  .combo-filter-title{font-family: system-ui, sans-serif; font-size:10px; text-transform:uppercase; letter-spacing:0.06em; color:var(--paper-dim); margin-bottom:6px;}
+  .combo-filter-row{display:flex; gap:6px; align-items:center; margin-bottom:5px;}
+  .combo-filter-row:last-child{margin-bottom:0;}
+  .combo-filter-label{width:16px; font-family: system-ui, sans-serif; font-size:11.5px; color:var(--gold); font-weight:600; text-align:center;}
+  .combo-filter-row select{
     background:var(--ink); border:1px solid var(--line); color:var(--paper); border-radius:4px;
     padding:5px 6px; font-size:12px; font-family: system-ui, sans-serif;
   }
-  .combo-filter input{
+  .combo-filter-row input{
     flex:1; background:var(--ink); border:1px solid var(--line); color:var(--paper); border-radius:4px;
     padding:5px 8px; font-size:12px; font-family: ui-monospace, monospace; min-width:0;
   }
-  .combo-filter .unit{font-family: system-ui, sans-serif; font-size:11px; color:var(--paper-dim); align-self:center; white-space:nowrap;}
-  .combo-group-label{padding:6px 10px 4px; font-size:10px; text-transform:uppercase; letter-spacing:0.06em; color:var(--gold); font-family: system-ui, sans-serif; background:var(--surface-2); position:sticky; top:37px;}
+  .combo-group-label{padding:6px 10px 4px; font-size:10px; text-transform:uppercase; letter-spacing:0.06em; color:var(--gold); font-family: system-ui, sans-serif; background:var(--surface-2); position:sticky; top:177px;}
   .combo-item{padding:7px 10px; cursor:pointer; font-family: system-ui, sans-serif; font-size:12.5px; border-bottom:1px solid rgba(255,255,255,0.04); display:flex; justify-content:space-between; gap:8px;}
   .combo-item:hover, .combo-item.hl{background:rgba(201,168,106,0.15);}
   .combo-item-meta{color:var(--paper-dim); font-size:10.5px; font-family: ui-monospace, monospace; white-space:nowrap;}
@@ -153,7 +156,13 @@
   .recipe-card-top{display:flex; justify-content:space-between; align-items:flex-start; gap:8px;}
   .recipe-card-name{font-size:13.5px; line-height:1.3; flex:1;}
   .recipe-page{display:inline-block; margin-left:6px; font-family: ui-monospace, monospace; font-size:10px; color:var(--gold); background:rgba(201,168,106,0.12); padding:1px 5px; border-radius:3px; white-space:nowrap;}
-  .recipe-card-macro{margin-top:6px; font-family: ui-monospace, monospace; font-size:11.5px; color:var(--paper-dim);}
+  .recipe-card-macro{margin-top:6px; font-family: ui-monospace, monospace; font-size:11.5px; color:var(--paper-dim); display:flex; justify-content:space-between; align-items:center; gap:8px;}
+  .video-arrow{
+    flex-shrink:0; width:24px; height:24px; border-radius:50%; background:rgba(201,168,106,0.15);
+    color:var(--gold); display:flex; align-items:center; justify-content:center; text-decoration:none;
+    font-size:13px; font-family: system-ui, sans-serif; transition:background 0.15s;
+  }
+  .video-arrow:hover{background:var(--gold); color:var(--ink);}
   .recipe-card-ing{margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); font-size:12px; color:var(--paper-dim); display:none;}
   .recipe-card.expanded .recipe-card-ing{display:block;}
   .recipe-card-ing ul{margin:0 0 8px; padding-left:18px;}
@@ -517,22 +526,33 @@ function renderDayTabs(){
 }
 
 /* ---- searchable combobox recipe picker ---- */
-function passesCalFilter(rec, calOp, calVal){
-  if(!calOp || calVal === '' || calVal === null || isNaN(calVal)) return true;
-  const v = parseFloat(calVal);
-  if(calOp === 'lt') return rec.kcal < v;
-  if(calOp === 'lte') return rec.kcal <= v;
-  if(calOp === 'eq') return Math.abs(rec.kcal - v) < 0.5;
-  if(calOp === 'gte') return rec.kcal >= v;
-  if(calOp === 'gt') return rec.kcal > v;
+const MACRO_FIELDS = [
+  {key:'kcal', label:'Ккал'},
+  {key:'protein', label:'Б'},
+  {key:'carbs', label:'У'},
+  {key:'fat', label:'Ж'},
+];
+
+function passesFilter(rec, field, op, val){
+  if(!op || val === '' || val === null || isNaN(val)) return true;
+  const v = parseFloat(val);
+  const x = rec[field];
+  if(op === 'lt') return x < v;
+  if(op === 'lte') return x <= v;
+  if(op === 'eq') return Math.abs(x - v) < 0.5;
+  if(op === 'gte') return x >= v;
+  if(op === 'gt') return x > v;
   return true;
 }
 
-function comboMatches(query, calOp, calVal){
+function comboMatches(query, filters){
   const q = query.trim().toLowerCase();
   let pool = recipes.filter(r => {
     if(q && !r.name.toLowerCase().includes(q)) return false;
-    if(!passesCalFilter(r, calOp, calVal)) return false;
+    for(const f of MACRO_FIELDS){
+      const fv = filters[f.key];
+      if(fv && !passesFilter(r, f.key, fv.op, fv.val)) return false;
+    }
     return true;
   });
   pool.sort((a,b)=>{
@@ -552,8 +572,8 @@ document.addEventListener('click', (e)=>{
   if(!e.target.closest('.combo')) closeAllCombos(null);
 });
 
-function renderComboItems(itemsEl, query, calOp, calVal, onPick){
-  const matches = comboMatches(query, calOp, calVal);
+function renderComboItems(itemsEl, query, filters, onPick){
+  const matches = comboMatches(query, filters);
   if(matches.length===0){
     itemsEl.innerHTML = '<div class="combo-empty">Ничего не найдено</div>';
     return;
@@ -566,7 +586,7 @@ function renderComboItems(itemsEl, query, calOp, calVal, onPick){
       lastType = r.type;
     }
     const tag = r.custom ? 'своё' : ('стр.'+r.page);
-    html += `<div class="combo-item" data-id="${r.id}"><span>${r.name}</span><span class="combo-item-meta">${tag} · ${fmt(r.kcal)}к</span></div>`;
+    html += `<div class="combo-item" data-id="${r.id}"><span>${r.name}</span><span class="combo-item-meta">${tag} · ${fmt(r.kcal)}к/Б${fmt(r.protein)}/У${fmt(r.carbs)}/Ж${fmt(r.fat)}</span></div>`;
   });
   itemsEl.innerHTML = html;
   itemsEl.querySelectorAll('.combo-item').forEach(item=>{
@@ -578,8 +598,6 @@ function setupCombo(wrapper, slotId){
   const input = wrapper.querySelector('.combo-text');
   const panel = wrapper.querySelector('.combo-suggest');
   const itemsEl = wrapper.querySelector('.combo-items');
-  const opSel = wrapper.querySelector('.combo-op');
-  const valInp = wrapper.querySelector('.combo-calval');
   const clearBtn = wrapper.querySelector('.combo-clear');
 
   const onPick = async (recipeId)=>{
@@ -588,7 +606,17 @@ function setupCombo(wrapper, slotId){
     await save('week-plan', plan);
     render();
   };
-  const refresh = ()=> renderComboItems(itemsEl, input.value, opSel.value, valInp.value, onPick);
+
+  const readFilters = ()=>{
+    const filters = {};
+    MACRO_FIELDS.forEach(f=>{
+      const opSel = wrapper.querySelector(`.combo-op[data-field="${f.key}"]`);
+      const valInp = wrapper.querySelector(`.combo-val[data-field="${f.key}"]`);
+      filters[f.key] = {op: opSel.value, val: valInp.value};
+    });
+    return filters;
+  };
+  const refresh = ()=> renderComboItems(itemsEl, input.value, readFilters(), onPick);
 
   input.addEventListener('focus', ()=>{
     closeAllCombos(panel);
@@ -596,10 +624,11 @@ function setupCombo(wrapper, slotId){
     panel.classList.add('open');
   });
   input.addEventListener('input', refresh);
-  opSel.addEventListener('change', refresh);
-  valInp.addEventListener('input', refresh);
-  valInp.addEventListener('click', (e)=>e.stopPropagation());
-  opSel.addEventListener('click', (e)=>e.stopPropagation());
+  wrapper.querySelectorAll('.combo-op, .combo-val').forEach(el=>{
+    el.addEventListener('change', refresh);
+    el.addEventListener('input', refresh);
+    el.addEventListener('click', (e)=>e.stopPropagation());
+  });
 
   clearBtn.addEventListener('click', async (e)=>{
     e.stopPropagation();
@@ -613,22 +642,28 @@ function setupCombo(wrapper, slotId){
 function comboHTML(slotId, selectedId){
   const rec = recipeById(selectedId);
   const val = rec ? rec.name : '';
+  const filterRows = MACRO_FIELDS.map(f => `
+    <div class="combo-filter-row">
+      <span class="combo-filter-label">${f.label}</span>
+      <select class="combo-op" data-field="${f.key}">
+        <option value="">любые</option>
+        <option value="lt">&lt;</option>
+        <option value="lte">≤</option>
+        <option value="eq">=</option>
+        <option value="gte">≥</option>
+        <option value="gt">&gt;</option>
+      </select>
+      <input type="number" class="combo-val" data-field="${f.key}" placeholder="значение">
+    </div>
+  `).join('');
   return `
     <div class="combo${rec?' has-value':''}">
       <input type="text" class="combo-text" placeholder="Введите или выберите из списка…" value="${val}" autocomplete="off">
       <button class="combo-clear" type="button" title="Очистить">×</button>
       <div class="combo-suggest">
         <div class="combo-filter">
-          <select class="combo-op">
-            <option value="">Калории: любые</option>
-            <option value="lt">&lt;</option>
-            <option value="lte">≤</option>
-            <option value="eq">=</option>
-            <option value="gte">≥</option>
-            <option value="gt">&gt;</option>
-          </select>
-          <input type="number" class="combo-calval" placeholder="значение">
-          <span class="unit">ккал</span>
+          <div class="combo-filter-title">Фильтр по БЖУ/ккал</div>
+          ${filterRows}
         </div>
         <div class="combo-items"></div>
       </div>
@@ -772,17 +807,10 @@ function renderLibFilters(){
 
 let expandedCards = new Set();
 
-function videoLinkHTML(r){
-  if(r.videoUrl){
-    return `<a class="video-link" href="${r.videoUrl}" target="_blank" rel="noopener">▶ Видео</a>`;
-  }
-  if(r.hasVideo){
-    // Felu's verified official channel — search scoped to it, not generic YouTube search,
-    // since the source file has no recoverable direct video links (see chat).
-    const q = encodeURIComponent(r.name);
-    return `<a class="video-link" href="https://www.youtube.com/@Felu/search?query=${q}" target="_blank" rel="noopener">▶ Найти на канале Felu</a>`;
-  }
-  return '';
+function videoUrlFor(r){
+  if(r.videoUrl) return r.videoUrl;
+  if(r.hasVideo) return `https://www.youtube.com/@Felu/search?query=${encodeURIComponent(r.name)}`;
+  return null;
 }
 
 function renderRecipeGrid(){
@@ -806,16 +834,23 @@ function renderRecipeGrid(){
     const ingHtml = (r.ingredients && r.ingredients.length)
       ? '<ul>' + r.ingredients.map(ingredientLine).join('') + '</ul>'
       : '<div style="opacity:0.6; margin-bottom:8px;">Список продуктов не указан</div>';
+    const videoUrl = videoUrlFor(r);
+    const videoBtn = videoUrl
+      ? `<a class="video-arrow" href="${videoUrl}" target="_blank" rel="noopener" title="${r.videoUrl ? 'Смотреть видео' : 'Искать на канале Felu'}">${r.videoUrl ? '▶' : '›'}</a>`
+      : '';
     card.innerHTML = `
       <div class="recipe-card-top">
         <div class="recipe-card-name">${r.name}<span class="recipe-page">${pageTag}</span></div>
         ${r.custom ? '<button class="recipe-del" title="Удалить">×</button>' : ''}
       </div>
-      <div class="recipe-card-macro">${fmt(r.kcal)} ккал · У${fmt(r.carbs)} Б${fmt(r.protein)} Ж${fmt(r.fat)}</div>
-      <div class="recipe-card-ing">${ingHtml}${videoLinkHTML(r)}</div>
+      <div class="recipe-card-macro">
+        <span>${fmt(r.kcal)} ккал · У${fmt(r.carbs)} Б${fmt(r.protein)} Ж${fmt(r.fat)}</span>
+        ${videoBtn}
+      </div>
+      <div class="recipe-card-ing">${ingHtml}</div>
     `;
     card.onclick = (e)=>{
-      if(e.target.closest('.recipe-del') || e.target.closest('.video-link')) return;
+      if(e.target.closest('.recipe-del') || e.target.closest('.video-arrow')) return;
       if(expandedCards.has(r.id)) expandedCards.delete(r.id); else expandedCards.add(r.id);
       render();
     };
