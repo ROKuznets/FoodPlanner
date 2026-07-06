@@ -417,26 +417,12 @@
 
       <div class="sync-form">
         <div class="sync-field">
-          <label>Токен (Personal Access Token)</label>
-          <input type="password" id="ghToken" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" autocomplete="off">
-          <div class="sync-hint">GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic). Права: <strong>repo</strong> (или <strong>public_repo</strong> если репозиторий публичный).</div>
+          <label>Fine-grained токен</label>
+          <input type="password" id="ghToken" placeholder="github_pat_xxxxxxxxxxxxxxxxxxxx" autocomplete="off">
+          <div class="sync-hint">GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.<br>Repository access: выберите ваш репозиторий. Permissions → Contents → <strong>Read and write</strong>.</div>
         </div>
-        <div class="sync-field-row">
-          <div class="sync-field">
-            <label>Владелец (username или org)</label>
-            <input type="text" id="ghOwner" placeholder="your-username" autocomplete="off">
-          </div>
-          <div class="sync-field">
-            <label>Репозиторий</label>
-            <input type="text" id="ghRepo" placeholder="calories-planner" autocomplete="off">
-          </div>
-          <div class="sync-field" style="max-width:100px;">
-            <label>Ветка</label>
-            <input type="text" id="ghBranch" placeholder="main" autocomplete="off">
-          </div>
-        </div>
-        <div style="display:flex; gap:10px; margin-top:6px; flex-wrap:wrap;">
-          <button class="btn" id="ghSaveSettingsBtn">Сохранить настройки</button>
+        <div style="display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;">
+          <button class="btn" id="ghSaveSettingsBtn">Сохранить и подключить</button>
           <button class="btn btn-ghost" id="ghPushBtn">⬆ Отправить на GitHub</button>
           <button class="btn btn-ghost" id="ghPullBtn">⬇ Загрузить с GitHub</button>
         </div>
@@ -536,7 +522,7 @@ async function save(key, val){
 }
 
 /* ============ GITHUB SYNC ============ */
-let ghSettings = null;
+let ghSettings = null; // {token, owner, repo}
 let ghPushTimer = null;
 const GH_DATA_PATH = 'user-data.json';
 
@@ -554,16 +540,37 @@ function saveGhSettings(s){
 
 function ghApiUrl(){
   if(!ghSettings) return null;
-  const {owner, repo, branch} = ghSettings;
-  return `https://api.github.com/repos/${owner}/${repo}/contents/${GH_DATA_PATH}?ref=${branch}`;
+  return `https://api.github.com/repos/${ghSettings.owner}/${ghSettings.repo}/contents/${GH_DATA_PATH}`;
 }
 
 function ghHeaders(){
   return {
-    'Authorization': `token ${ghSettings.token}`,
+    'Authorization': `Bearer ${ghSettings.token}`,
     'Content-Type': 'application/json',
     'Accept': 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
   };
+}
+
+async function ghDiscoverRepo(token){
+  const hdr = {
+    'Authorization': `Bearer ${token}`,
+    'Accept': 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+  // Get username
+  const userResp = await fetch('https://api.github.com/user', {headers: hdr});
+  if(!userResp.ok) throw new Error('Токен не распознан (status ' + userResp.status + ')');
+  const user = await userResp.json();
+  const owner = user.login;
+
+  // Fine-grained tokens: list repos accessible to this specific token
+  const reposResp = await fetch('https://api.github.com/user/repos?per_page=100&sort=updated', {headers: hdr});
+  if(!reposResp.ok) throw new Error('Не удалось получить список репозиториев');
+  const repos = await reposResp.json();
+  if(!repos.length) throw new Error('Токен не имеет доступа ни к одному репозиторию');
+  // Pick the one repo this fine-grained token is scoped to (it will be the only one returned)
+  return {owner, repo: repos[0].name};
 }
 
 function showGhStatus(msg, type='info'){
@@ -612,10 +619,9 @@ async function ghPush(silent=false){
     const body = {
       message: 'CaloriesPlanner: auto-sync ' + new Date().toISOString().slice(0,16).replace('T',' '),
       content,
-      branch: ghSettings.branch,
     };
     if(sha) body.sha = sha;
-    const resp = await fetch(`https://api.github.com/repos/${ghSettings.owner}/${ghSettings.repo}/contents/${GH_DATA_PATH}`, {
+    const resp = await fetch(ghApiUrl(), {
       method: 'PUT',
       headers: ghHeaders(),
       body: JSON.stringify(body),
@@ -676,28 +682,26 @@ function scheduleGhPush(){
 
 function initGhSettingsUI(){
   if(!ghSettings) return;
-  const tf = v => { const el = document.getElementById(v); if(el) el.value = ghSettings[v.replace('gh','')] || ''; };
-  const el_t = document.getElementById('ghToken'); if(el_t) el_t.value = ghSettings.token || '';
-  const el_o = document.getElementById('ghOwner'); if(el_o) el_o.value = ghSettings.owner || '';
-  const el_r = document.getElementById('ghRepo');  if(el_r) el_r.value = ghSettings.repo  || '';
-  const el_b = document.getElementById('ghBranch');if(el_b) el_b.value = ghSettings.branch|| '';
+  const el_t = document.getElementById('ghToken');
+  if(el_t) el_t.value = ghSettings.token || '';
 }
 
 document.addEventListener('DOMContentLoaded', ()=>{
   const saveBtn = document.getElementById('ghSaveSettingsBtn');
   const pushBtn = document.getElementById('ghPushBtn');
   const pullBtn = document.getElementById('ghPullBtn');
-  if(saveBtn) saveBtn.addEventListener('click', ()=>{
-    const s = {
-      token:  document.getElementById('ghToken').value.trim(),
-      owner:  document.getElementById('ghOwner').value.trim(),
-      repo:   document.getElementById('ghRepo').value.trim(),
-      branch: document.getElementById('ghBranch').value.trim() || 'main',
-    };
-    if(!s.token || !s.owner || !s.repo){ showGhStatus('Заполните токен, владельца и репозиторий', 'err'); return; }
-    saveGhSettings(s);
-    showGhStatus('Настройки сохранены. Проверяю подключение…', 'info');
-    ghPull(false);
+  if(saveBtn) saveBtn.addEventListener('click', async ()=>{
+    const token = document.getElementById('ghToken').value.trim();
+    if(!token){ showGhStatus('Вставьте токен', 'err'); return; }
+    showGhStatus('Проверяю токен и определяю репозиторий…', 'info');
+    try{
+      const {owner, repo} = await ghDiscoverRepo(token);
+      saveGhSettings({token, owner, repo});
+      showGhStatus(`✓ Подключено: ${owner}/${repo}. Загружаю данные…`, 'ok');
+      await ghPull(false);
+    }catch(e){
+      showGhStatus('Ошибка: ' + e.message, 'err');
+    }
   });
   if(pushBtn) pushBtn.addEventListener('click', ()=> ghPush(false));
   if(pullBtn) pullBtn.addEventListener('click', ()=> ghPull(false));
