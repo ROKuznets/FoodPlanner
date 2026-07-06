@@ -419,7 +419,11 @@
         <div class="sync-field">
           <label>Fine-grained токен</label>
           <input type="password" id="ghToken" placeholder="github_pat_xxxxxxxxxxxxxxxxxxxx" autocomplete="off">
-          <div class="sync-hint">GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.<br>Repository access: выберите ваш репозиторий. Permissions → Contents → <strong>Read and write</strong>.</div>
+        </div>
+        <div class="sync-field" style="margin-top:10px;">
+          <label>Репозиторий</label>
+          <input type="text" id="ghSlug" placeholder="ROKuznets/FoodPlanner" autocomplete="off">
+          <div class="sync-hint">Скопируйте из URL вашего репозитория на GitHub: github.com/<strong>username/repo-name</strong></div>
         </div>
         <div style="display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;">
           <button class="btn" id="ghSaveSettingsBtn">Сохранить и подключить</button>
@@ -684,6 +688,8 @@ function initGhSettingsUI(){
   if(!ghSettings) return;
   const el_t = document.getElementById('ghToken');
   if(el_t) el_t.value = ghSettings.token || '';
+  const el_s = document.getElementById('ghSlug');
+  if(el_s && ghSettings.owner && ghSettings.repo) el_s.value = `${ghSettings.owner}/${ghSettings.repo}`;
 }
 
 document.addEventListener('DOMContentLoaded', ()=>{
@@ -692,16 +698,15 @@ document.addEventListener('DOMContentLoaded', ()=>{
   const pullBtn = document.getElementById('ghPullBtn');
   if(saveBtn) saveBtn.addEventListener('click', async ()=>{
     const token = document.getElementById('ghToken').value.trim();
-    if(!token){ showGhStatus('Вставьте токен', 'err'); return; }
-    showGhStatus('Проверяю токен и определяю репозиторий…', 'info');
-    try{
-      const {owner, repo} = await ghDiscoverRepo(token);
-      saveGhSettings({token, owner, repo});
-      showGhStatus(`✓ Подключено: ${owner}/${repo}. Загружаю данные…`, 'ok');
-      await ghPull(false);
-    }catch(e){
-      showGhStatus('Ошибка: ' + e.message, 'err');
+    const slug  = document.getElementById('ghSlug').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\/$/,'');
+    const parts = slug.split('/');
+    if(!token || parts.length < 2 || !parts[0] || !parts[1]){
+      showGhStatus('Вставьте токен и репозиторий в формате username/repo', 'err'); return;
     }
+    const [owner, repo] = parts;
+    saveGhSettings({token, owner, repo});
+    showGhStatus(`Подключаюсь к ${owner}/${repo}…`, 'info');
+    await ghPull(false);
   });
   if(pushBtn) pushBtn.addEventListener('click', ()=> ghPush(false));
   if(pullBtn) pullBtn.addEventListener('click', ()=> ghPull(false));
